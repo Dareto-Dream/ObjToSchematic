@@ -2,6 +2,8 @@ precision mediump float;
 
 uniform vec3 u_lightWorldPos;
 uniform vec3 u_cameraDir;
+uniform float u_ambientStrength;
+uniform vec3 u_lightColour;
 
 uniform sampler2D u_texture;
 uniform sampler2D u_alpha;
@@ -127,9 +129,9 @@ void main() {
   }
 
   float lighting = abs(dot(v_normal, normalize(u_lightWorldPos)));
-  lighting = (clamp(lighting, 0.0, 1.0) * 0.66) + 0.33;
+  lighting = clamp(lighting, 0.0, 1.0) * (1.0 - u_ambientStrength) + u_ambientStrength;
 
-  vec3 preFresnelColour = diffuse.rgb * lighting;
+  vec3 preFresnelColour = diffuse.rgb * lighting * u_lightColour;
   float fresnel = 1.0 - abs(dot(u_cameraDir, v_normal));
   float fresnelFactor = pow(fresnel, u_fresnelExponent) * u_fresnelMix;
 

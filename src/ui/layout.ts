@@ -19,6 +19,7 @@ import { TVoxelOverlapRule } from '../voxel_mesh';
 import { TVoxelisers } from '../voxelisers/voxelisers';
 import { ButtonComponent } from './components/button';
 import { CheckboxComponent } from './components/checkbox';
+import { ColourComponent } from './components/colour';
 import { ComboboxComponent } from './components/combobox';
 import { ConfigComponent } from './components/config';
 import { FileComponent } from './components/file_input';
@@ -99,9 +100,59 @@ export class UI {
                     .setLabel('settings.components.overrideHeight')
                     .addValueChangedListener((newValue) => {
                         AppConfig.Get.CONSTRAINT_MAXIMUM_HEIGHT = newValue;
-                    })
+                    }),
+                'lightAzimuth': new SliderComponent()
+                    .setMin(-180)
+                    .setMax(180)
+                    .setDefaultValue(52)
+                    .setDecimals(0)
+                    .setStep(1)
+                    .setLabel('settings.components.lightAzimuth')
+                    .addValueChangedListener((deg) => {
+                        Renderer.Get.setLightAzimuth(deg * Math.PI / 180);
+                    }),
+                'lightElevation': new SliderComponent()
+                    .setMin(0)
+                    .setMax(90)
+                    .setDefaultValue(45)
+                    .setDecimals(0)
+                    .setStep(1)
+                    .setLabel('settings.components.lightElevation')
+                    .addValueChangedListener((deg) => {
+                        Renderer.Get.setLightElevation(deg * Math.PI / 180);
+                    }),
+                'lightColour': new ColourComponent({ r: 1, g: 1, b: 1, a: 1 })
+                    .setLabel('settings.components.lightColour')
+                    .addValueChangedListener((colour) => {
+                        Renderer.Get.setLightColour(colour);
+                    }),
+                'ambientStrength': new SliderComponent()
+                    .setMin(0)
+                    .setMax(1)
+                    .setDefaultValue(0.4)
+                    .setDecimals(2)
+                    .setStep(0.01)
+                    .setLabel('settings.components.ambientStrength')
+                    .addValueChangedListener((val) => {
+                        Renderer.Get.setAmbientStrength(val);
+                    }),
+                'paintColour': new ColourComponent({ r: 1, g: 0, b: 0, a: 1 })
+                    .setLabel('settings.components.paintColour')
+                    .addValueChangedListener((colour) => {
+                        Renderer.Get.setPaintColour(colour);
+                    }),
+                'paintLightLevel': new SliderComponent()
+                    .setMin(0)
+                    .setMax(15)
+                    .setDefaultValue(15)
+                    .setDecimals(0)
+                    .setStep(1)
+                    .setLabel('settings.components.paintLightLevel')
+                    .addValueChangedListener((val) => {
+                        Renderer.Get.setPaintLightLevel(val);
+                    }),
             },
-            componentOrder: ['language', 'overrideHeight'],
+            componentOrder: ['language', 'overrideHeight', 'lightAzimuth', 'lightElevation', 'lightColour', 'ambientStrength', 'paintColour', 'paintLightLevel'],
         },
         'import': {
             id: 'import',
@@ -454,8 +505,41 @@ export class UI {
                             return Renderer.Get.canToggleNightVision();
                         })
                         .setTooltip('toolbar.toggle_night_vision'),
+                    'paint': new ToolbarItemComponent({ id: 'paint', iconSVG: AppIcons.PAINT })
+                        .onClick(() => {
+                            Renderer.Get.setPaintMode(!Renderer.Get.isPaintModeActive());
+                        })
+                        .isActive(() => {
+                            return Renderer.Get.isPaintModeActive();
+                        })
+                        .isEnabled(() => {
+                            return Renderer.Get.getActiveMeshType() === MeshType.VoxelMesh;
+                        })
+                        .setTooltip('toolbar.toggle_paint_mode'),
+                    'lightPaint': new ToolbarItemComponent({ id: 'lightPaint', iconSVG: AppIcons.LIGHT_PAINT })
+                        .onClick(() => {
+                            Renderer.Get.setLightPaintMode(!Renderer.Get.isLightPaintModeActive());
+                        })
+                        .isActive(() => {
+                            return Renderer.Get.isLightPaintModeActive();
+                        })
+                        .isEnabled(() => {
+                            return Renderer.Get.getActiveMeshType() === MeshType.VoxelMesh;
+                        })
+                        .setTooltip('toolbar.toggle_light_paint_mode'),
+                    'lightView': new ToolbarItemComponent({ id: 'lightView', iconSVG: AppIcons.LIGHT_VIEW })
+                        .onClick(() => {
+                            this._appContext?.toggleLightingViewport();
+                        })
+                        .isActive(() => {
+                            return Renderer.Get.isLightingViewportEnabled();
+                        })
+                        .isEnabled(() => {
+                            return Renderer.Get.getActiveMeshType() === MeshType.VoxelMesh;
+                        })
+                        .setTooltip('toolbar.toggle_light_viewport'),
                 },
-                componentOrder: ['grid', 'axes', 'night-vision'],
+                componentOrder: ['grid', 'axes', 'night-vision', 'paint', 'lightPaint', 'lightView'],
             },
             'sliceHeight': {
                 components: {

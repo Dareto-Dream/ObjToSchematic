@@ -95,6 +95,24 @@ export async function doWork(message: TToWorkerMessage): Promise<TFromWorkerMess
                     result: WorkerClient.Get.export(message.params),
                     messages: StatusHandler.getAll(),
                 });
+            case 'PaintVoxel':
+                return Promise.resolve({
+                    action: 'PaintVoxel',
+                    result: WorkerClient.Get.paintVoxel(message.params),
+                    messages: StatusHandler.getAll(),
+                });
+            case 'PaintLightLevel':
+                return Promise.resolve({
+                    action: 'PaintLightLevel',
+                    result: WorkerClient.Get.paintLightLevel(message.params),
+                    messages: StatusHandler.getAll(),
+                });
+            case 'ComputeLightPropagation':
+                return Promise.resolve({
+                    action: 'ComputeLightPropagation',
+                    result: WorkerClient.Get.renderChunkedLightMesh(message.params),
+                    messages: StatusHandler.getAll(),
+                });
         }
     } catch (e: any) {
         LOG_ERROR(e);

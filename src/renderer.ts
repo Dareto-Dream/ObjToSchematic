@@ -12,7 +12,7 @@ import { ShaderManager } from './shaders';
 import { EImageChannel } from './texture';
 import { ASSERT } from './util/error_util';
 import { Vector3 } from './vector';
-import { RenderMeshParams, RenderNextBlockMeshChunkParams, RenderNextVoxelMeshChunkParams } from './worker_types';
+import { ComputeLightPropagationParams, RenderMeshParams, RenderNextBlockMeshChunkParams, RenderNextVoxelMeshChunkParams } from './worker_types';
 import { UIUtil } from './util/ui_util';
 import { TAxis } from './util/type_util';
 
@@ -78,6 +78,8 @@ export class Renderer {
         materialName: string,
     }>;
     public _voxelBuffer?: twgl.BufferInfo[];
+    private _lightBuffer?: twgl.BufferInfo[];
+    private _lightingViewportEnabled: boolean = false;
     private _blockBuffer?: twgl.BufferInfo[];
     private _blockBounds: Bounds;
     private _axisBuffer: RenderBuffer;
@@ -145,6 +147,22 @@ export class Renderer {
         });
 
         resizeObserver.observe(UIUtil.getElementById('canvas'));
+
+        const canvas = this._gl.canvas as HTMLCanvasElement;
+        canvas.addEventListener('mousedown', (e) => {
+            if (this._paintModeActive && e.button === 0) {
+                this._paintAtScreenPos(e.clientX, e.clientY);
+            } else if (this._lightPaintModeActive && e.button === 0) {
+                this._lightPaintAtScreenPos(e.clientX, e.clientY);
+            }
+        });
+        canvas.addEventListener('mousemove', (e) => {
+            if (this._paintModeActive && e.buttons === 1) {
+                this._paintAtScreenPos(e.clientX, e.clientY);
+            } else if (this._lightPaintModeActive && e.buttons === 1) {
+                this._lightPaintAtScreenPos(e.clientX, e.clientY);
+            }
+        });
 
         {
             this._axisHighlightBuffer = {
@@ -244,6 +262,164 @@ export class Renderer {
         if (!isAvailable) {
             this._nightVisionEnabled = true;
         }
+    }
+
+    // Light controls
+    private _lightAzimuth: number = 0.906;
+    private _lightElevation: number = 0.785;
+    private _lightColour: RGBA = { r: 1.0, g: 1.0, b: 1.0, a: 1.0 };
+    private _ambientStrength: number = 0.4;
+
+    private _getLightDir(): number[] {
+        const az = this._lightAzimuth;
+        const el = this._lightElevation;
+        return [
+            Math.cos(el) * Math.cos(az),
+            Math.sin(el),
+            Math.cos(el) * Math.sin(az),
+        ];
+    }
+
+    public setLightAzimuth(radians: number) {
+        this._lightAzimuth = radians;
+        this.forceRedraw();
+    }
+
+    public setLightElevation(radians: number) {
+        this._lightElevation = radians;
+        this.forceRedraw();
+    }
+
+    public setLightColour(colour: RGBA) {
+        this._lightColour = colour;
+        this.forceRedraw();
+    }
+
+    public setAmbientStrength(strength: number) {
+        this._ambientStrength = strength;
+        this.forceRedraw();
+    }
+
+    public getLightAzimuth() { return this._lightAzimuth; }
+    public getLightElevation() { return this._lightElevation; }
+    public getLightColour() { return this._lightColour; }
+    public getAmbientStrength() { return this._ambientStrength; }
+
+    // Paint mode
+    private _paintModeActive: boolean = false;
+    private _paintColour: RGBA = { r: 1.0, g: 0.0, b: 0.0, a: 1.0 };
+    private _onPaintCallback: ((rayOrigin: Vector3, rayDir: Vector3, colour: RGBA) => void) | null = null;
+
+    public isPaintModeActive() { return this._paintModeActive; }
+    public getPaintColour() { return this._paintColour; }
+
+    public setPaintMode(active: boolean) {
+        this._paintModeActive = active;
+    }
+
+    public setPaintColour(colour: RGBA) {
+        this._paintColour = colour;
+    }
+
+    public setOnPaintCallback(cb: ((rayOrigin: Vector3, rayDir: Vector3, colour: RGBA) => void) | null) {
+        this._onPaintCallback = cb;
+    }
+
+    private _paintAtScreenPos(clientX: number, clientY: number) {
+        const canvas = this._gl.canvas as HTMLCanvasElement;
+        const rect = canvas.getBoundingClientRect();
+        const ndcX = ((clientX - rect.left) / rect.width) * 2.0 - 1.0;
+        const ndcY = 1.0 - ((clientY - rect.top) / rect.height) * 2.0;
+
+        const invProjView = ArcballCamera.Get.getInverseWorldViewProjection();
+        const near = twgl.m4.transformPoint(invProjView, [ndcX, ndcY, -1]);
+        const far  = twgl.m4.transformPoint(invProjView, [ndcX, ndcY,  1]);
+
+        const rayOrigin = new Vector3(near[0], near[1], near[2]);
+        const rayDir = new Vector3(far[0] - near[0], far[1] - near[1], far[2] - near[2]).normalise();
+
+        if (this._onPaintCallback) {
+            this._onPaintCallback(rayOrigin, rayDir, this._paintColour);
+        }
+    }
+
+    // Light paint mode
+    private _lightPaintModeActive: boolean = false;
+    private _paintLightLevel: number = 15;
+    private _onLightPaintCallback: ((rayOrigin: Vector3, rayDir: Vector3, level: number) => void) | null = null;
+
+    public isLightPaintModeActive() { return this._lightPaintModeActive; }
+    public getPaintLightLevel() { return this._paintLightLevel; }
+
+    public setLightPaintMode(active: boolean) {
+        this._lightPaintModeActive = active;
+        if (active) {
+            this._paintModeActive = false;
+        }
+    }
+
+    public setPaintLightLevel(level: number) {
+        this._paintLightLevel = Math.max(0, Math.min(15, Math.round(level)));
+    }
+
+    public setOnLightPaintCallback(cb: ((rayOrigin: Vector3, rayDir: Vector3, level: number) => void) | null) {
+        this._onLightPaintCallback = cb;
+    }
+
+    private _lightPaintAtScreenPos(clientX: number, clientY: number) {
+        const canvas = this._gl.canvas as HTMLCanvasElement;
+        const rect = canvas.getBoundingClientRect();
+        const ndcX = ((clientX - rect.left) / rect.width) * 2.0 - 1.0;
+        const ndcY = 1.0 - ((clientY - rect.top) / rect.height) * 2.0;
+
+        const invProjView = ArcballCamera.Get.getInverseWorldViewProjection();
+        const near = twgl.m4.transformPoint(invProjView, [ndcX, ndcY, -1]);
+        const far  = twgl.m4.transformPoint(invProjView, [ndcX, ndcY,  1]);
+
+        const rayOrigin = new Vector3(near[0], near[1], near[2]);
+        const rayDir = new Vector3(far[0] - near[0], far[1] - near[1], far[2] - near[2]).normalise();
+
+        if (this._onLightPaintCallback) {
+            this._onLightPaintCallback(rayOrigin, rayDir, this._paintLightLevel);
+        }
+    }
+
+    // Lighting viewport
+    public isLightingViewportEnabled() { return this._lightingViewportEnabled; }
+
+    public toggleLightingViewport() {
+        this._lightingViewportEnabled = !this._lightingViewportEnabled;
+        this.forceRedraw();
+    }
+
+    public useLightMeshChunk(params: ComputeLightPropagationParams.Output) {
+        if (params.isFirstChunk) {
+            this._lightBuffer = [];
+        }
+        this._lightBuffer?.push(twgl.createBufferInfoFromArrays(this._gl, params.buffer.buffer));
+        this.forceRedraw();
+    }
+
+    public updateVoxelChunk(chunkIndex: number, voxelIndexInChunk: number, colour: RGBA) {
+        if (!this._voxelBuffer || !this._voxelBuffer[chunkIndex]) return;
+        const bufferInfo = this._voxelBuffer[chunkIndex];
+        const colourAttrib = bufferInfo.attribs?.['colour'];
+        if (!colourAttrib?.buffer) return;
+
+        // 24 vertices per voxel cube, 4 floats (RGBA) per vertex
+        const data = new Float32Array(24 * 4);
+        for (let i = 0; i < 24; i++) {
+            data[i * 4 + 0] = colour.r;
+            data[i * 4 + 1] = colour.g;
+            data[i * 4 + 2] = colour.b;
+            data[i * 4 + 3] = colour.a;
+        }
+
+        const byteOffset = voxelIndexInChunk * 24 * 4 * 4;
+        this._gl.bindBuffer(this._gl.ARRAY_BUFFER, colourAttrib.buffer);
+        this._gl.bufferSubData(this._gl.ARRAY_BUFFER, byteOffset, data);
+        this._gl.bindBuffer(this._gl.ARRAY_BUFFER, null);
+        this.forceRedraw();
     }
 
     public toggleIsGridEnabled() {
@@ -588,6 +764,8 @@ export class Renderer {
                     u_cameraDir: ArcballCamera.Get.getCameraDirection().toArray(),
                     u_fresnelExponent: AppConfig.Get.FRESNEL_EXPONENT,
                     u_fresnelMix: AppConfig.Get.FRESNEL_MIX,
+                    u_ambientStrength: this._ambientStrength,
+                    u_lightColour: [this._lightColour.r, this._lightColour.g, this._lightColour.b],
                 });
             } else {
                 this._drawMeshBuffer(materialBuffer.buffer, materialBuffer.numElements, ShaderManager.Get.solidTriProgram, {
@@ -598,6 +776,8 @@ export class Renderer {
                     u_cameraDir: ArcballCamera.Get.getCameraDirection().toArray(),
                     u_fresnelExponent: AppConfig.Get.FRESNEL_EXPONENT,
                     u_fresnelMix: AppConfig.Get.FRESNEL_MIX,
+                    u_ambientStrength: this._ambientStrength,
+                    u_lightColour: [this._lightColour.r, this._lightColour.g, this._lightColour.b],
                 });
             }
         });
@@ -605,13 +785,20 @@ export class Renderer {
 
     private _drawVoxelMesh() {
         const shader = ShaderManager.Get.voxelProgram;
+
+        const lightingEnabled = this._lightingViewportEnabled && this._lightBuffer && this._lightBuffer.length > 0;
+        const buffersToRender = lightingEnabled ? this._lightBuffer! : (this._voxelBuffer ?? []);
+
         const uniforms = {
             u_worldViewProjection: ArcballCamera.Get.getWorldViewProjection(),
             u_voxelSize: this._voxelSize,
             u_gridOffset: this._gridOffset.toArray(),
-            u_ambientOcclusion: this._allVoxelChunks,
+            u_ambientOcclusion: lightingEnabled ? false : this._allVoxelChunks,
+            u_lightDir: this._getLightDir(),
+            u_lightColour: lightingEnabled ? [1.0, 1.0, 1.0] : [this._lightColour.r, this._lightColour.g, this._lightColour.b],
+            u_ambientStrength: lightingEnabled ? 1.0 : this._ambientStrength,
         };
-        this._voxelBuffer?.forEach((buffer) => {
+        buffersToRender.forEach((buffer) => {
             this._gl.useProgram(shader.program);
             twgl.setBuffersAndAttributes(this._gl, shader, buffer);
             twgl.setUniforms(shader, uniforms);
@@ -630,6 +817,9 @@ export class Renderer {
             u_gridOffset: this._gridOffset.toArray(),
             u_nightVision: this.isNightVisionEnabled(),
             u_sliceHeight: this._sliceViewEnabled ? this._sliceHeight : Infinity,
+            u_lightDir: this._getLightDir(),
+            u_lightColour: [this._lightColour.r, this._lightColour.g, this._lightColour.b],
+            u_ambientStrength: this._ambientStrength,
         };
         this._blockBuffer?.forEach((buffer) => {
             this._gl.useProgram(shader.program);
@@ -679,5 +869,13 @@ export class Renderer {
 
     public getActiveMeshType() {
         return this._meshToUse;
+    }
+
+    public getVoxelSize() {
+        return this._voxelSize;
+    }
+
+    public getGridOffset() {
+        return this._gridOffset;
     }
 }

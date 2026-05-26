@@ -7,6 +7,7 @@ varying float v_lighting;
 varying vec4 v_occlusion;
 varying vec2 v_texcoord;
 varying vec4 v_colour;
+varying vec3 v_lightColour;
 
 float dither8x8(vec2 position, float alpha) {
   int x = int(mod(position.x, 8.0));
@@ -104,5 +105,5 @@ void main() {
     discard;
   }
 
-  gl_FragColor = vec4(v_colour.rgb * (v_lighting * g), 1.0);
+  gl_FragColor = vec4(v_colour.rgb * (v_lighting * g) * v_lightColour, 1.0);
 }

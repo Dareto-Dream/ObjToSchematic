@@ -5,6 +5,8 @@ uniform vec4 u_fillColour;
 uniform vec3 u_cameraDir;
 uniform float u_fresnelExponent;
 uniform float u_fresnelMix;
+uniform float u_ambientStrength;
+uniform vec3 u_lightColour;
 
 varying vec3 v_lighting;
 varying vec3 v_normal;
@@ -93,9 +95,9 @@ void main() {
   }
 
   float lighting = abs(dot(v_normal, normalize(u_lightWorldPos)));
-  lighting = (clamp(lighting, 0.0, 1.0) * 0.66) + 0.33;
+  lighting = clamp(lighting, 0.0, 1.0) * (1.0 - u_ambientStrength) + u_ambientStrength;
 
-  vec3 preFresnelColour = u_fillColour.rgb * lighting;
+  vec3 preFresnelColour = u_fillColour.rgb * lighting * u_lightColour;
   float fresnel = 1.0 - abs(dot(u_cameraDir, v_normal));
   float fresnelFactor = pow(fresnel, u_fresnelExponent) * u_fresnelMix;
 

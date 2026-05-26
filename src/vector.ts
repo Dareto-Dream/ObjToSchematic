@@ -238,7 +238,12 @@ export class Vector3 implements IHashable {
 
     // Begin IHashable interface
     public hash(): Vector3Hash {
-        return ((this.x + 10_000_000) << 42) + ((this.y + 10_000_000) << 21) + (this.z + 10_000_000) as Vector3Hash;
+        // Supports coordinates in [-100_000, 100_000] without float64 precision loss.
+        // The old bit-shift approach was broken: << 42 is << 10 (mod 32) in JS and overflows int32,
+        // causing hash collisions at any scale.
+        const OFFSET = 100_000;
+        const RANGE = 200_001;
+        return ((this.x + OFFSET) + (this.y + OFFSET) * RANGE + (this.z + OFFSET) * RANGE * RANGE) as Vector3Hash;
     }
 
     public equals(other: Vector3) {

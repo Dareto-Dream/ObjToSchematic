@@ -241,6 +241,55 @@ export class AppContext {
         }
         AppConsole.success(LOC('voxelise.rendered_voxel_mesh'));
 
+        // Register paint callback so the user can recolour voxels after voxelisation
+        {
+            const voxelSize = Renderer.Get.getVoxelSize();
+            const go = Renderer.Get.getGridOffset();
+            const gridOffset = { x: go.x, y: go.y, z: go.z };
+
+            Renderer.Get.setOnPaintCallback((rayOrigin, rayDir, colour) => {
+                if (this._workerController.isBusy()) return;
+                this._workerController.execute({
+                    action: 'PaintVoxel',
+                    params: {
+                        rayOrigin: { x: rayOrigin.x, y: rayOrigin.y, z: rayOrigin.z },
+                        rayDir: { x: rayDir.x, y: rayDir.y, z: rayDir.z },
+                        colour,
+                        voxelSize,
+                        gridOffset,
+                    },
+                }).then((result) => {
+                    if (result.action === 'PaintVoxel' && result.result.hit) {
+                        Renderer.Get.updateVoxelChunk(
+                            result.result.chunkIndex,
+                            result.result.voxelIndexInChunk,
+                            result.result.colour,
+                        );
+                    }
+                });
+            });
+
+            Renderer.Get.setOnLightPaintCallback((rayOrigin, rayDir, level) => {
+                if (this._workerController.isBusy()) return;
+                this._workerController.execute({
+                    action: 'PaintLightLevel',
+                    params: {
+                        rayOrigin: { x: rayOrigin.x, y: rayOrigin.y, z: rayOrigin.z },
+                        rayDir: { x: rayDir.x, y: rayDir.y, z: rayDir.z },
+                        level,
+                        voxelSize,
+                        gridOffset,
+                    },
+                }).then((result) => {
+                    if (result.action === 'PaintLightLevel' && result.result.hit) {
+                        if (Renderer.Get.isLightingViewportEnabled()) {
+                            this._refreshLightViewport();
+                        }
+                    }
+                });
+            });
+        }
+
         AppAnalytics.Event('voxelise', {
             constraintAxis: components.constraintAxis.getValue(),
             voxeliser: components.voxeliser.getValue(),
@@ -325,6 +374,34 @@ export class AppContext {
             errorWeight: components.errorWeight.getValue() / 10,
         });
         return true;
+    }
+
+    private async _refreshLightViewport() {
+        const voxeliseComponents = UI.Get.layout.voxelise.components;
+        let moreVoxelsToBuffer = false;
+        let chunkIndex = 0;
+        do {
+            if (this._workerController.isBusy()) break;
+            const result = await this._workerController.execute({
+                action: 'ComputeLightPropagation',
+                params: {
+                    chunkIndex,
+                    desiredHeight: voxeliseComponents.size.getValue(),
+                    enableAmbientOcclusion: voxeliseComponents.ambientOcclusion.getValue(),
+                },
+            });
+            if (result.action !== 'ComputeLightPropagation') break;
+            Renderer.Get.useLightMeshChunk(result.result);
+            moreVoxelsToBuffer = result.result.moreVoxelsToBuffer;
+            chunkIndex++;
+        } while (moreVoxelsToBuffer);
+    }
+
+    public async toggleLightingViewport() {
+        Renderer.Get.toggleLightingViewport();
+        if (Renderer.Get.isLightingViewportEnabled()) {
+            await this._refreshLightViewport();
+        }
     }
 
     private async _export(): Promise<boolean> {

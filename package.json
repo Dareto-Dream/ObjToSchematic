@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "description": "A tool to convert 3D models into Minecraft formats such as .schematic, .litematic, .schem and .nbt",
-  "main": "./dist/src/main.js",
+  "main": "electron/main.js",
   "engines": {
     "node": ">=16.8.0"
   },
@@ -15,7 +15,9 @@
     "dist": "webpack --config ./webpack.prod.js",
     "atlas": "ts-node ./tools/build-atlas.ts",
     "headless": "ts-node ./tools/run-headless.ts",
-    "build": "tsc"
+    "build": "tsc",
+    "electron:start": "npm run dist && electron .",
+    "electron:dist": "npm run dist && electron-builder --win"
   },
   "repository": {
     "type": "git",
@@ -27,6 +29,29 @@
     "url": "https://github.com/LucasDower/ObjToSchematic/issues"
   },
   "homepage": "https://github.com/LucasDower/ObjToSchematic#readme",
+  "build": {
+    "appId": "com.objtoschematic",
+    "productName": "ObjToSchematic",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "electron/**/*",
+      "webpack/**/*"
+    ],
+    "win": {
+      "target": [
+        { "target": "nsis", "arch": ["x64"] },
+        { "target": "portable", "arch": ["x64"] }
+      ],
+      "icon": "res/static/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true
+    }
+  },
   "devDependencies": {
     "@types/adm-zip": "^0.5.0",
     "@types/jest": "^27.4.1",
@@ -43,6 +68,8 @@
     "chalk": "^4.1.2",
     "commander": "^11.0.0",
     "css-loader": "^6.7.3",
+    "electron": "^42.2.0",
+    "electron-builder": "^26.8.1",
     "eslint": "^8.7.0",
     "eslint-config-google": "^0.14.0",
     "eslint-plugin-simple-import-sort": "^8.0.0",

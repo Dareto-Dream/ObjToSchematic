@@ -1,7 +1,7 @@
 import { FallableBehaviour } from './block_mesh';
 import { Bounds } from './bounds';
 import { TBlockMeshBufferDescription, TMeshBufferDescription, TVoxelMeshBufferDescription } from './buffer';
-import { RGBAUtil } from './colour';
+import { RGBA, RGBAUtil } from './colour';
 import { TStructureExport } from './exporters/base_exporter';
 import { TExporters } from './exporters/exporters';
 import { MaterialMap } from './mesh';
@@ -174,6 +174,52 @@ export namespace ExportParams {
     }
 }
 
+export namespace PaintVoxelParams {
+    export type Input = {
+        rayOrigin: { x: number, y: number, z: number },
+        rayDir: { x: number, y: number, z: number },
+        colour: RGBA,
+        voxelSize: number,
+        gridOffset: { x: number, y: number, z: number },
+    }
+
+    export type Output = {
+        hit: boolean,
+        chunkIndex: number,
+        voxelIndexInChunk: number,
+        colour: RGBA,
+    }
+}
+
+export namespace PaintLightLevelParams {
+    export type Input = {
+        rayOrigin: { x: number, y: number, z: number },
+        rayDir: { x: number, y: number, z: number },
+        level: number,
+        voxelSize: number,
+        gridOffset: { x: number, y: number, z: number },
+    }
+
+    export type Output = {
+        hit: boolean,
+    }
+}
+
+export namespace ComputeLightPropagationParams {
+    export type Input = {
+        chunkIndex: number,
+        desiredHeight: number,
+        enableAmbientOcclusion: boolean,
+    }
+
+    export type Output = {
+        buffer: TVoxelMeshBufferDescription,
+        moreVoxelsToBuffer: boolean,
+        isFirstChunk: boolean,
+        progress: number,
+    }
+}
+
 export type TaskParams =
     | { type: 'Started', taskId: string }
     | { type: 'Progress', taskId: string, percentage: number }
@@ -192,6 +238,9 @@ export type TToWorkerMessage =
     //| { action: 'RenderBlockMesh', params: RenderBlockMeshParams.Input }
     | { action: 'RenderNextBlockMeshChunk', params: RenderNextBlockMeshChunkParams.Input }
     | { action: 'Export', params: ExportParams.Input }
+    | { action: 'PaintVoxel', params: PaintVoxelParams.Input }
+    | { action: 'PaintLightLevel', params: PaintLightLevelParams.Input }
+    | { action: 'ComputeLightPropagation', params: ComputeLightPropagationParams.Input }
 
 export type TFromWorkerMessage =
     | { action: 'KnownError', error: AppError }
@@ -209,4 +258,7 @@ export type TFromWorkerMessage =
         | { action: 'Assign', result: AssignParams.Output }
         //| { action: 'RenderBlockMesh', result: RenderBlockMeshParams.Output }
         | { action: 'RenderNextBlockMeshChunk', result: RenderNextBlockMeshChunkParams.Output }
-        | { action: 'Export', result: ExportParams.Output }));
+        | { action: 'Export', result: ExportParams.Output }
+        | { action: 'PaintVoxel', result: PaintVoxelParams.Output }
+        | { action: 'PaintLightLevel', result: PaintLightLevelParams.Output }
+        | { action: 'ComputeLightPropagation', result: ComputeLightPropagationParams.Output }));

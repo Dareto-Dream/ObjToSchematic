@@ -60,6 +60,77 @@ export type TBlockMeshBufferDescription = {
 type TMaterialID = string;
 
 export class ChunkedBufferGenerator {
+    /**
+     * Builds a voxel buffer chunk where each voxel's colour is a warm-glow
+     * gradient driven by its propagated light level (0 = dark, 15 = bright).
+     * Used exclusively by the lighting viewport view mode.
+     */
+    public static lightViewFromVoxelMesh(
+        voxelMesh: VoxelMesh,
+        propagatedLight: Map<number, number>,
+        params: RenderNextVoxelMeshChunkParams.Input,
+        chunkIndex: number,
+    ): TVoxelMeshBufferDescription & { moreVoxelsToBuffer: boolean, progress: number } {
+        const numTotalVoxels = voxelMesh.getVoxelCount();
+        const voxelsStartIndex = chunkIndex * AppConfig.Get.VOXEL_BUFFER_CHUNK_SIZE;
+        const voxelsEndIndex = Math.min((chunkIndex + 1) * AppConfig.Get.VOXEL_BUFFER_CHUNK_SIZE, numTotalVoxels);
+        ASSERT(voxelsStartIndex < numTotalVoxels, 'Invalid voxel start index');
+
+        const numBufferVoxels = voxelsEndIndex - voxelsStartIndex;
+        const newBuffer: TVoxelMeshBuffer = BufferGenerator.createVoxelMeshBuffer(numBufferVoxels);
+        const cube: AttributeData = GeometryTemplates.getBoxBufferData(new Vector3(0, 0, 0));
+        const voxels = voxelMesh.getVoxels();
+
+        // Position
+        for (let i = 0; i < numBufferVoxels; ++i) {
+            const voxel = voxels[i + voxelsStartIndex];
+            const pos = voxel.position.toArray();
+            for (let j = 0; j < AppConstants.VoxelMeshBufferComponentOffsets.POSITION; ++j) {
+                newBuffer.position.data[i * AppConstants.VoxelMeshBufferComponentOffsets.POSITION + j] = cube.custom.position[j] + pos[j % 3];
+            }
+        }
+
+        // Colour — warm-glow gradient from dark (level 0) to bright yellow-white (level 15)
+        for (let i = 0; i < numBufferVoxels; ++i) {
+            const voxel = voxels[i + voxelsStartIndex];
+            const level = propagatedLight.get(voxel.position.hash()) ?? 0;
+            const t = level / 15;
+            // dark blue-grey → warm orange → bright yellow-white
+            const r = 0.05 + t * 0.95;
+            const g = 0.05 + t * 0.80;
+            const b = 0.05 + t * 0.35;
+            newBuffer.colour.data[i * 96 + 0] = r;
+            newBuffer.colour.data[i * 96 + 1] = g;
+            newBuffer.colour.data[i * 96 + 2] = b;
+            newBuffer.colour.data[i * 96 + 3] = 1.0;
+            AppUtil.Array.repeatedFill(newBuffer.colour.data, i * 96, 4, 24);
+        }
+
+        // Normal
+        newBuffer.normal.data.set(cube.custom.normal, 0);
+        AppUtil.Array.repeatedFill(newBuffer.normal.data, 0, 72, numBufferVoxels);
+
+        // Texcoord
+        newBuffer.texcoord.data.set(cube.custom.texcoord, 0);
+        AppUtil.Array.repeatedFill(newBuffer.texcoord.data, 0, 48, numBufferVoxels);
+
+        // Indices
+        for (let i = 0; i < numBufferVoxels; ++i) {
+            for (let j = 0; j < AppConstants.VoxelMeshBufferComponentOffsets.INDICES; ++j) {
+                newBuffer.indices.data[i * AppConstants.VoxelMeshBufferComponentOffsets.INDICES + j] = cube.indices[j] + (i * AppConstants.INDICES_PER_VOXEL);
+            }
+        }
+
+        // Occlusion (skip — light view doesn't benefit from AO)
+
+        return {
+            buffer: newBuffer,
+            numElements: newBuffer.indices.data.length,
+            moreVoxelsToBuffer: voxelsEndIndex !== numTotalVoxels,
+            progress: voxelsStartIndex / numTotalVoxels,
+        };
+    }
+
     public static fromVoxelMesh(voxelMesh: VoxelMesh, params: RenderNextVoxelMeshChunkParams.Input, chunkIndex: number): TVoxelMeshBufferDescription & { moreVoxelsToBuffer: boolean, progress: number } {
         const numTotalVoxels = voxelMesh.getVoxelCount();
         const voxelsStartIndex = chunkIndex * AppConfig.Get.VOXEL_BUFFER_CHUNK_SIZE;

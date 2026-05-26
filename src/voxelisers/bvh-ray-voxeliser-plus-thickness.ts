@@ -1,7 +1,6 @@
 import { Mesh } from '../mesh';
 import { ProgressManager } from '../progress';
-import { Axes, axesToDirection, Ray } from '../ray';
-import { ASSERT } from '../util/error_util';
+import { Axes, axesToDirection } from '../ray';
 import { LOG } from '../util/log_util';
 import { Vector3 } from '../vector';
 import { VoxelMesh } from '../voxel_mesh';
@@ -52,59 +51,31 @@ export class BVHRayVoxeliserPlusThickness extends IVoxeliser {
         const bvh = new bvhtree.BVH(triangles, MAX_TRIANGLES_PER_NODE);
         LOG('BVH created...');
 
-        // Generate rays
+        // Generate and cast rays inline — no pre-allocation of the ray array.
         const bounds = mesh.getBounds();
         bounds.min.floor();
         bounds.max.ceil();
 
         const planeDims = Vector3.sub(bounds.max, bounds.min).add(1);
         const numRays = (planeDims.x * planeDims.y) + (planeDims.x * planeDims.z) + (planeDims.y * planeDims.z);
-        const rays = new Array<Ray>(numRays);
-        let rayIndex = 0;
-        {
-            // Generate x-plane rays
-            for (let y = bounds.min.y; y <= bounds.max.y; ++y) {
-                for (let z = bounds.min.z; z <= bounds.max.z; ++z) {
-                    rays[rayIndex++] = {
-                        origin: new Vector3(bounds.min.x - 1, y, z),
-                        axis: Axes.x,
-                    };
-                }
-            }
-            // Generate y-plane rays
-            for (let x = bounds.min.x; x <= bounds.max.x; ++x) {
-                for (let z = bounds.min.z; z <= bounds.max.z; ++z) {
-                    rays[rayIndex++] = {
-                        origin: new Vector3(x, bounds.min.y - 1, z),
-                        axis: Axes.y,
-                    };
-                }
-            }
-            // Generate z-plane rays
-            for (let x = bounds.min.x; x <= bounds.max.x; ++x) {
-                for (let y = bounds.min.y; y <= bounds.max.y; ++y) {
-                    rays[rayIndex++] = {
-                        origin: new Vector3(x, y, bounds.min.z - 1),
-                        axis: Axes.z,
-                    };
-                }
-            }
-        }
-        ASSERT(rays.length === rayIndex);
-        LOG('Rays created...');
+        LOG('Casting rays...');
 
-        // Ray test BVH
         const taskHandle = ProgressManager.Get.start('Voxelising');
-        for (rayIndex = 0; rayIndex < rays.length; ++rayIndex) {
-            ProgressManager.Get.progress(taskHandle, rayIndex / rays.length);
+        let raysProcessed = 0;
 
-            const ray = rays[rayIndex];
-            const intersections = bvh.intersectRay(ray.origin, axesToDirection(ray.axis), false);
+        const rayOrigin = new Vector3(0, 0, 0);
+        const xDir = axesToDirection(Axes.x);
+        const yDir = axesToDirection(Axes.y);
+        const zDir = axesToDirection(Axes.z);
+
+        const castRay = (ox: number, oy: number, oz: number, dir: Vector3) => {
+            ProgressManager.Get.progress(taskHandle, raysProcessed++ / numRays);
+            rayOrigin.x = ox; rayOrigin.y = oy; rayOrigin.z = oz;
+            const intersections = bvh.intersectRay(rayOrigin, dir, false);
             for (const intersection of intersections) {
                 const point = intersection.intersectionPoint;
                 const position = new Vector3(point.x, point.y, point.z);
 
-                // Shrinking towards the perpendicular vector
                 const triangle = mesh.getUVTriangle(intersection.triangleIndex);
                 const v0 = Vector3.sub(triangle.v1, triangle.v0);
                 const v1 = Vector3.sub(triangle.v2, triangle.v0);
@@ -113,7 +84,7 @@ export class BVHRayVoxeliserPlusThickness extends IVoxeliser {
 
                 const voxelColour = this._getVoxelColour(
                     mesh,
-                    mesh.getUVTriangle(intersection.triangleIndex),
+                    triangle,
                     mesh.getMaterialByTriangle(intersection.triangleIndex),
                     position,
                     voxeliseParams.useMultisampleColouring,
@@ -124,7 +95,27 @@ export class BVHRayVoxeliserPlusThickness extends IVoxeliser {
                     voxelMesh.addVoxel(depthPosition, voxelColour);
                 }
             }
+        };
+
+        // x-plane rays
+        for (let y = bounds.min.y; y <= bounds.max.y; ++y) {
+            for (let z = bounds.min.z; z <= bounds.max.z; ++z) {
+                castRay(bounds.min.x - 1, y, z, xDir);
+            }
         }
+        // y-plane rays
+        for (let x = bounds.min.x; x <= bounds.max.x; ++x) {
+            for (let z = bounds.min.z; z <= bounds.max.z; ++z) {
+                castRay(x, bounds.min.y - 1, z, yDir);
+            }
+        }
+        // z-plane rays
+        for (let x = bounds.min.x; x <= bounds.max.x; ++x) {
+            for (let y = bounds.min.y; y <= bounds.max.y; ++y) {
+                castRay(x, y, bounds.min.z - 1, zDir);
+            }
+        }
+
         ProgressManager.Get.end(taskHandle);
 
         mesh.clearTransform();

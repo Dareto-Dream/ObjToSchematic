@@ -111,6 +111,17 @@ export class BlockMesh {
         const nonFallableBlockCollection = atlasPalette.createBlockCollection(Array.from(AppRuntimeConstants.Get.FALLABLE_BLOCKS));
         const grassLikeBlocksBuffer: GrassLikeBlock[] = [];
 
+        // Build an emissive-only collection for voxels that have a painted light level.
+        // Filter allBlockCollection down to blocks in EMISSIVE_BLOCKS; fall back to
+        // allBlockCollection if the user's palette contains no emissive blocks.
+        const emissiveNames = AppRuntimeConstants.Get.EMISSIVE_BLOCKS;
+        const emissiveBlocksMap = new Map<string, import('./atlas').TAtlasBlock>();
+        allBlockCollection.blocks.forEach((block, name) => {
+            if (emissiveNames.has(name)) emissiveBlocksMap.set(name, block);
+        });
+        const emissiveBlockCollection: import('./block_assigner').TBlockCollection | null =
+            emissiveBlocksMap.size > 0 ? { blocks: emissiveBlocksMap, cache: new Map() } : null;
+
         let countFalling = 0;
         const taskHandle = ProgressManager.Get.start('Assigning');
         const voxels = this._voxelMesh.getVoxels();
@@ -123,7 +134,9 @@ export class BlockMesh {
             const faceVisibility = blockMeshParams.contextualAveraging ?
                 this._voxelMesh.getFaceVisibility(voxel.position) :
                 VoxelMesh.getFullFaceVisibility();
-            let block = atlasPalette.getBlock(voxelColour, allBlockCollection, faceVisibility, blockMeshParams.errorWeight);
+            const lightLevel = this._voxelMesh.getLightLevel(voxel.position);
+            const collectionToUse = (lightLevel > 0 && emissiveBlockCollection !== null) ? emissiveBlockCollection : allBlockCollection;
+            let block = atlasPalette.getBlock(voxelColour, collectionToUse, faceVisibility, blockMeshParams.errorWeight);
 
             // Check that this block meets the fallable behaviour, we may need
             // to choose a different block if the current one doesn't meet the requirements

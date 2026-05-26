@@ -259,6 +259,7 @@ export class ArcballCamera {
     }
 
     public onMouseDown(e: MouseEvent) {
+        if (Renderer.Get.isPaintModeActive() || Renderer.Get.isLightPaintModeActive()) return;
         if (e.buttons === 1) {
             this.isUserRotating = true;
         } else if (e.buttons === 2) {

@@ -2,7 +2,7 @@ import path from 'path';
 
 import { Atlas } from './atlas';
 import { BlockMesh } from './block_mesh';
-import { BufferGenerator } from './buffer';
+import { BufferGenerator, ChunkedBufferGenerator } from './buffer';
 import { EAppEvent, EventManager } from './event';
 import { IExporter } from './exporters/base_exporter';
 import { ExporterFactory } from './exporters/exporters';
@@ -11,10 +11,12 @@ import { Localiser } from './localiser';
 import { Mesh } from './mesh';
 import { ProgressManager, TTaskHandle } from './progress';
 import { ASSERT } from './util/error_util';
+import { Vector3 } from './vector';
 import { VoxelMesh } from './voxel_mesh';
 import { IVoxeliser } from './voxelisers/base-voxeliser';
 import { VoxeliserFactory } from './voxelisers/voxelisers';
-import { AssignParams, ExportParams, ImportParams, InitParams, RenderMeshParams, RenderNextBlockMeshChunkParams, RenderNextVoxelMeshChunkParams, SetMaterialsParams, SettingsParams, TFromWorkerMessage, VoxeliseParams } from './worker_types';
+import { AppConfig } from './config';
+import { AssignParams, ComputeLightPropagationParams, ExportParams, ImportParams, InitParams, PaintLightLevelParams, PaintVoxelParams, RenderMeshParams, RenderNextBlockMeshChunkParams, RenderNextVoxelMeshChunkParams, SetMaterialsParams, SettingsParams, TFromWorkerMessage, VoxeliseParams } from './worker_types';
 
 export class WorkerClient {
     private static _instance: WorkerClient;
@@ -223,6 +225,165 @@ export class WorkerClient {
         };
     }
     */
+
+    public paintVoxel(params: PaintVoxelParams.Input): PaintVoxelParams.Output {
+        ASSERT(this._loadedVoxelMesh !== undefined);
+
+        const { voxelSize, gridOffset } = params;
+
+        // Transform world-space ray to voxel grid space
+        const ogx = params.rayOrigin.x / voxelSize - gridOffset.x;
+        const ogy = params.rayOrigin.y / voxelSize - gridOffset.y;
+        const ogz = params.rayOrigin.z / voxelSize - gridOffset.z;
+        // Divide direction by voxelSize so it is in grid units
+        const dgx = params.rayDir.x / voxelSize;
+        const dgy = params.rayDir.y / voxelSize;
+        const dgz = params.rayDir.z / voxelSize;
+
+        let vx = Math.floor(ogx);
+        let vy = Math.floor(ogy);
+        let vz = Math.floor(ogz);
+
+        const stepX = dgx > 0 ? 1 : (dgx < 0 ? -1 : 0);
+        const stepY = dgy > 0 ? 1 : (dgy < 0 ? -1 : 0);
+        const stepZ = dgz > 0 ? 1 : (dgz < 0 ? -1 : 0);
+
+        const tDeltaX = dgx !== 0 ? Math.abs(1 / dgx) : Infinity;
+        const tDeltaY = dgy !== 0 ? Math.abs(1 / dgy) : Infinity;
+        const tDeltaZ = dgz !== 0 ? Math.abs(1 / dgz) : Infinity;
+
+        let tMaxX = dgx > 0 ? ((Math.floor(ogx) + 1) - ogx) / dgx
+                  : dgx < 0 ? (Math.floor(ogx) - ogx) / dgx
+                  : Infinity;
+        let tMaxY = dgy > 0 ? ((Math.floor(ogy) + 1) - ogy) / dgy
+                  : dgy < 0 ? (Math.floor(ogy) - ogy) / dgy
+                  : Infinity;
+        let tMaxZ = dgz > 0 ? ((Math.floor(ogz) + 1) - ogz) / dgz
+                  : dgz < 0 ? (Math.floor(ogz) - ogz) / dgz
+                  : Infinity;
+
+        const bounds = this._loadedVoxelMesh.getBounds();
+        const maxSteps = (bounds.max.x - bounds.min.x + bounds.max.y - bounds.min.y + bounds.max.z - bounds.min.z) * 2 + 10;
+        const noHit: PaintVoxelParams.Output = { hit: false, chunkIndex: 0, voxelIndexInChunk: 0, colour: params.colour };
+
+        for (let step = 0; step < maxSteps; ++step) {
+            // Out of bounds — stop marching
+            if (vx < bounds.min.x - 1 || vx > bounds.max.x + 1 ||
+                vy < bounds.min.y - 1 || vy > bounds.max.y + 1 ||
+                vz < bounds.min.z - 1 || vz > bounds.max.z + 1) {
+                break;
+            }
+
+            const pos = new Vector3(vx, vy, vz);
+            if (this._loadedVoxelMesh.isVoxelAt(pos)) {
+                this._loadedVoxelMesh.paintVoxel(pos, params.colour);
+
+                const voxels = this._loadedVoxelMesh.getVoxels();
+                const voxelIndex = voxels.findIndex(v => v.position.equals(pos));
+                if (voxelIndex < 0) return noHit;
+
+                const CHUNK_SIZE = AppConfig.Get.VOXEL_BUFFER_CHUNK_SIZE;
+                return {
+                    hit: true,
+                    chunkIndex: Math.floor(voxelIndex / CHUNK_SIZE),
+                    voxelIndexInChunk: voxelIndex % CHUNK_SIZE,
+                    colour: params.colour,
+                };
+            }
+
+            // Advance DDA
+            if (tMaxX < tMaxY && tMaxX < tMaxZ) {
+                vx += stepX;
+                tMaxX += tDeltaX;
+            } else if (tMaxY < tMaxZ) {
+                vy += stepY;
+                tMaxY += tDeltaY;
+            } else {
+                vz += stepZ;
+                tMaxZ += tDeltaZ;
+            }
+        }
+
+        return noHit;
+    }
+
+    public paintLightLevel(params: PaintLightLevelParams.Input): PaintLightLevelParams.Output {
+        ASSERT(this._loadedVoxelMesh !== undefined);
+
+        const { voxelSize, gridOffset } = params;
+        const ogx = params.rayOrigin.x / voxelSize - gridOffset.x;
+        const ogy = params.rayOrigin.y / voxelSize - gridOffset.y;
+        const ogz = params.rayOrigin.z / voxelSize - gridOffset.z;
+        const dgx = params.rayDir.x / voxelSize;
+        const dgy = params.rayDir.y / voxelSize;
+        const dgz = params.rayDir.z / voxelSize;
+
+        let vx = Math.floor(ogx), vy = Math.floor(ogy), vz = Math.floor(ogz);
+        const stepX = dgx > 0 ? 1 : (dgx < 0 ? -1 : 0);
+        const stepY = dgy > 0 ? 1 : (dgy < 0 ? -1 : 0);
+        const stepZ = dgz > 0 ? 1 : (dgz < 0 ? -1 : 0);
+        const tDeltaX = dgx !== 0 ? Math.abs(1 / dgx) : Infinity;
+        const tDeltaY = dgy !== 0 ? Math.abs(1 / dgy) : Infinity;
+        const tDeltaZ = dgz !== 0 ? Math.abs(1 / dgz) : Infinity;
+        let tMaxX = dgx > 0 ? ((Math.floor(ogx)+1)-ogx)/dgx : dgx < 0 ? (Math.floor(ogx)-ogx)/dgx : Infinity;
+        let tMaxY = dgy > 0 ? ((Math.floor(ogy)+1)-ogy)/dgy : dgy < 0 ? (Math.floor(ogy)-ogy)/dgy : Infinity;
+        let tMaxZ = dgz > 0 ? ((Math.floor(ogz)+1)-ogz)/dgz : dgz < 0 ? (Math.floor(ogz)-ogz)/dgz : Infinity;
+
+        const bounds = this._loadedVoxelMesh.getBounds();
+        const maxSteps = (bounds.max.x-bounds.min.x + bounds.max.y-bounds.min.y + bounds.max.z-bounds.min.z)*2+10;
+
+        for (let step = 0; step < maxSteps; ++step) {
+            if (vx < bounds.min.x-1 || vx > bounds.max.x+1 ||
+                vy < bounds.min.y-1 || vy > bounds.max.y+1 ||
+                vz < bounds.min.z-1 || vz > bounds.max.z+1) break;
+
+            const pos = new Vector3(vx, vy, vz);
+            if (this._loadedVoxelMesh.isVoxelAt(pos)) {
+                this._loadedVoxelMesh.setLightLevel(pos, params.level);
+                return { hit: true };
+            }
+
+            if (tMaxX < tMaxY && tMaxX < tMaxZ) { vx += stepX; tMaxX += tDeltaX; }
+            else if (tMaxY < tMaxZ) { vy += stepY; tMaxY += tDeltaY; }
+            else { vz += stepZ; tMaxZ += tDeltaZ; }
+        }
+
+        return { hit: false };
+    }
+
+    // Cached propagated light for the current light viewport build pass
+    private _cachedPropagatedLight: Map<number, number> | null = null;
+    private _lightMeshChunkIndex = 0;
+
+    public renderChunkedLightMesh(params: ComputeLightPropagationParams.Input): ComputeLightPropagationParams.Output {
+        ASSERT(this._loadedVoxelMesh !== undefined);
+
+        const isFirstChunk = params.chunkIndex === 0;
+        if (isFirstChunk) {
+            this._cachedPropagatedLight = this._loadedVoxelMesh.computePropagatedLight();
+            this._lightMeshChunkIndex = 0;
+        }
+
+        ASSERT(this._cachedPropagatedLight !== null);
+        const buffer = ChunkedBufferGenerator.lightViewFromVoxelMesh(
+            this._loadedVoxelMesh,
+            this._cachedPropagatedLight,
+            { desiredHeight: params.desiredHeight, enableAmbientOcclusion: params.enableAmbientOcclusion },
+            this._lightMeshChunkIndex,
+        );
+        ++this._lightMeshChunkIndex;
+
+        if (!buffer.moreVoxelsToBuffer) {
+            this._cachedPropagatedLight = null;
+        }
+
+        return {
+            buffer,
+            moreVoxelsToBuffer: buffer.moreVoxelsToBuffer,
+            isFirstChunk,
+            progress: buffer.progress,
+        };
+    }
 
     public export(params: ExportParams.Input): ExportParams.Output {
         ASSERT(this._loadedBlockMesh !== undefined);

@@ -22,6 +22,7 @@ export type TVoxelMeshParams = Pick<VoxeliseParams.Input, 'voxelOverlapRule' | '
 
 export class VoxelMesh {
     private _voxels: Map<number, Voxel>;
+    private _voxelsArray: Voxel[] | null = null;
     private _bounds: Bounds;
     private _voxelMeshParams: TVoxelMeshParams;
 
@@ -33,7 +34,10 @@ export class VoxelMesh {
     }
 
     public getVoxels(): Voxel[] {
-        return Array.from(this._voxels.values());
+        if (this._voxelsArray === null) {
+            this._voxelsArray = Array.from(this._voxels.values());
+        }
+        return this._voxelsArray;
     }
 
     public isVoxelAt(pos: Vector3): boolean {
@@ -103,6 +107,7 @@ export class VoxelMesh {
                 neighbours: 0,
             });
             this._bounds.extendByPoint(pos);
+            this._voxelsArray = null;
         }
     }
 
@@ -112,6 +117,82 @@ export class VoxelMesh {
 
     public getVoxelCount(): number {
         return this._voxels.size;
+    }
+
+    public paintVoxel(pos: Vector3, colour: RGBA) {
+        const voxel = this._voxels.get(pos.hash());
+        if (voxel === undefined) return false;
+        voxel.colour = colour;
+        this._voxelsArray = null;
+        return true;
+    }
+
+    // Light levels: Minecraft light emission 0–15 per voxel
+    private _lightLevels: Map<number, number> = new Map();
+
+    public setLightLevel(pos: Vector3, level: number) {
+        const hash = pos.hash();
+        if (!this._voxels.has(hash)) return false;
+        if (level === 0) {
+            this._lightLevels.delete(hash);
+        } else {
+            this._lightLevels.set(hash, Math.max(0, Math.min(15, Math.round(level))));
+        }
+        return true;
+    }
+
+    public getLightLevel(pos: Vector3): number {
+        return this._lightLevels.get(pos.hash()) ?? 0;
+    }
+
+    public getAllLightLevels(): Map<number, number> {
+        return this._lightLevels;
+    }
+
+    public hasAnyLightLevels(): boolean {
+        return this._lightLevels.size > 0;
+    }
+
+    /**
+     * BFS flood-fill from all light-emitting voxels.
+     * Returns a map of voxel hash → propagated light level (0–15).
+     * Only voxels that exist in the mesh receive light.
+     */
+    public computePropagatedLight(): Map<number, number> {
+        const result = new Map<number, number>();
+        // queue entries: [x, y, z, level]
+        const queue: Array<[number, number, number, number]> = [];
+
+        this._lightLevels.forEach((level, hash) => {
+            const voxel = this._voxels.get(hash);
+            if (voxel && level > 0) {
+                result.set(hash, level);
+                queue.push([voxel.position.x, voxel.position.y, voxel.position.z, level]);
+            }
+        });
+
+        const dirs: Array<[number, number, number]> = [
+            [1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1],
+        ];
+
+        let head = 0;
+        while (head < queue.length) {
+            const [x, y, z, level] = queue[head++];
+            if (level <= 1) continue;
+            for (const [dx, dy, dz] of dirs) {
+                const nx = x + dx, ny = y + dy, nz = z + dz;
+                const nHash = (new Vector3(nx, ny, nz)).hash();
+                if (!this._voxels.has(nHash)) continue;
+                const newLevel = level - 1;
+                const existing = result.get(nHash) ?? 0;
+                if (newLevel > existing) {
+                    result.set(nHash, newLevel);
+                    queue.push([nx, ny, nz, newLevel]);
+                }
+            }
+        }
+
+        return result;
     }
 
     private static _Neighbours = [

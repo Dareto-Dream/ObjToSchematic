@@ -267,6 +267,38 @@ export namespace AppIcons {
         </svg>
     `;
 
+    export const PAINT = `
+        <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-brush" width="44" height="44" viewBox="0 0 24 24" stroke-width="1.5" stroke="#00abfb" fill="none" stroke-linecap="round" stroke-linejoin="round" id="paint-svg">
+            <path stroke="none" d="M0 0h24v24H0z" fill="none"/>
+            <path d="M3 21v-4a4 4 0 1 1 4 4h-4" />
+            <path d="M21 3a16 16 0 0 0 -12.5 12.5" />
+        </svg>
+    `;
+
+    export const LIGHT_PAINT = `
+        <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-flame" width="44" height="44" viewBox="0 0 24 24" stroke-width="1.5" stroke="#00abfb" fill="none" stroke-linecap="round" stroke-linejoin="round" id="light-paint-svg">
+            <path stroke="none" d="M0 0h24v24H0z" fill="none"/>
+            <path d="M12 12c0 -6 6 -4 6 -10a6 6 0 1 0 -12 0c0 6 6 4 6 10z" />
+            <path d="M12 12v8" />
+            <path d="M8 20h8" />
+        </svg>
+    `;
+
+    export const LIGHT_VIEW = `
+        <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-brightness" width="44" height="44" viewBox="0 0 24 24" stroke-width="1.5" stroke="#00abfb" fill="none" stroke-linecap="round" stroke-linejoin="round" id="light-view-svg">
+            <path stroke="none" d="M0 0h24v24H0z" fill="none"/>
+            <circle cx="12" cy="12" r="3" />
+            <line x1="12" y1="5" x2="12" y2="3" />
+            <line x1="17" y1="7" x2="18.4" y2="5.6" />
+            <line x1="19" y1="12" x2="21" y2="12" />
+            <line x1="17" y1="17" x2="18.4" y2="18.4" />
+            <line x1="12" y1="19" x2="12" y2="21" />
+            <line x1="7" y1="17" x2="5.6" y2="18.4" />
+            <line x1="5" y1="12" x2="3" y2="12" />
+            <line x1="7" y1="7" x2="5.6" y2="5.6" />
+        </svg>
+    `;
+
     export const ARROW_RIGHT = `
         <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-chevron-right" width="44" height="44" viewBox="0 0 24 24" stroke-width="1.5" stroke="#2c3e50" fill="none" stroke-linecap="round" stroke-linejoin="round">
             <path stroke="none" d="M0 0h24v24H0z" fill="none"/>
